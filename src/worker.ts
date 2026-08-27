@@ -1,16 +1,18 @@
-// R257 + R265: pulse-cf-worker — fetch handler routing.
+// R257 + R265 + R??: pulse-cf-worker — fetch handler routing.
 //
-// Three routing rules (first match wins):
-//   1. /api/*         → handleApi (D1 + Resend + Polar + license auth)
-//   2. /downloads/*   → R2 bucket `pulse-landing` (APKs, no Worker bundle bloat)
-//   3. /updates/*     → R2 bucket `pulse-landing` (manifests)
-//   4. else           → Static Assets (Astro build output)
+// Four routing rules (first match wins):
+//   1. /api/*             → handleApi (D1 + Resend + Polar + license auth)
+//   2. /luna-tunnel/*     → handleLunaTunnel (Cloudflare DO bridge to local Luna)
+//   3. /downloads/*       → R2 bucket `pulse-landing` (APKs, no Worker bundle bloat)
+//   4. /updates/*         → R2 bucket `pulse-landing` (manifests)
+//   5. else               → Static Assets (Astro build output)
 //
 // Why /downloads and /updates skip the asset bundle: those are mutable,
 // uploaded via `wrangler r2 object put`. Putting them through [[assets]] would
 // force a `wrangler deploy` on every APK release. R2 binding reads the live bucket.
 
 import { handleApi } from './api/router';
+import { handleLunaTunnel } from './luna-tunnel/router';
 
 export interface Env {
 	DB: D1Database;
@@ -23,9 +25,15 @@ export interface Env {
 	// R2 binding for downloads + updates. Same bucket as the public `pulse-landing`,
 	// but read here as a private binding (not via the r2.dev public URL).
 	PULSE_LANDING: R2Bucket;
+	// LUNA tunnel — Durable Object that bridges an external client to a local
+	// Luna server. Single DO instance per token. See src/luna-tunnel/do.ts.
+	LUNA_TUNNEL_DO: DurableObjectNamespace;
+	// Shared secret set via `wrangler secret put LUNA_TUNNEL_TOKEN`.
+	LUNA_TUNNEL_TOKEN?: string;
 }
 
 const R2_PREFIX_RE = /^\/(downloads|updates)\//;
+const LUNA_TUNNEL_PREFIX_RE = /^\/luna-tunnel\//;
 
 export default {
 	async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -36,12 +44,17 @@ export default {
 			return handleApi(request, env, _ctx);
 		}
 
-		// 2 + 3. R2 (downloads, updates)
+		// 2. Luna tunnel (WebSocket + RPC for desktop Computer-Use)
+		if (LUNA_TUNNEL_PREFIX_RE.test(url.pathname)) {
+			return handleLunaTunnel(request, env, _ctx);
+		}
+
+		// 3 + 4. R2 (downloads, updates)
 		if (R2_PREFIX_RE.test(url.pathname)) {
 			return serveFromR2(env, request, url.pathname);
 		}
 
-		// 4. Static assets
+		// 5. Static assets
 		const assetResp = await env.ASSETS.fetch(request);
 		// R266: HTML responses must revalidate on every request, otherwise
 		// the browser keeps the pre-deploy copy and ViewTransitions swaps
