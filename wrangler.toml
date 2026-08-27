@@ -29,11 +29,25 @@ binding = "PULSE_LANDING"
 bucket_name = "pulse-landing"
 preview_bucket_name = "pulse-landing"
 
+# R??: Luna tunnel — Durable Object that bridges external clients to a local
+# Luna server. Used for "drive your Mac from anywhere" via the Computer-Use API.
+# Singleton per token (the DO routing key). See src/luna-tunnel/do.ts.
+[[durable_objects.bindings]]
+name = "LUNA_TUNNEL_DO"
+class_name = "LunaTunnelDO"
+
+# Auto-migrate any DO classes to the latest version on deploy.
+[[migrations]]
+tag = "v1"
+new_classes = ["LunaTunnelDO"]
+
 # Secrets (set via `wrangler secret put`):
 #   RESEND_API_KEY      — Resend transactional email API key
 #   FROM_EMAIL          — e.g. "Pulse <noreply@ownlocalml.com>"
 #   PUBLIC_APP_URL      — e.g. "https://ownlocalml.com" (used in verification links)
 #   POLAR_WEBHOOK_SECRET — webhook signing secret from Polar.sh dashboard
+#   LUNA_TUNNEL_TOKEN   — long random secret used to authenticate the tunnel WS
+#                         (generate with `openssl rand -hex 32`)
 # Optional:
 #   DEV_LOG_EMAIL       — set to "1" to log emails to console instead of calling Resend
 #
@@ -41,4 +55,4 @@ preview_bucket_name = "pulse-landing"
 # POLAR_WEBHOOK_SECRET into the runtime env. We put it in [env.dev] for now.
 # For production, set it via `wrangler secret put POLAR_WEBHOOK_SECRET`.
 [env.dev]
-vars = { POLAR_WEBHOOK_SECRET = "whsec_test_local_secret_for_dev_only" }
+vars = { POLAR_WEBHOOK_SECRET="whsec_...only", LUNA_TUNNEL_TOKEN="dev-tunnel-token-change-me" }
